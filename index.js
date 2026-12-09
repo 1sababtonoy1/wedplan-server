@@ -35,6 +35,8 @@ const client = new MongoClient(
   )}@cluster0.pbjsdhn.mongodb.net/`
 );
 
+
+
 export async function connectToMongoDB() {
   try {
     await client.connect();
@@ -51,6 +53,7 @@ const database = connectedClient.db('wedplandb');
 const users = database.collection('user');
 const jobs = database.collection('jobs');
 const transactions = database.collection('transactions');
+const sessions = database.collection('session');
 
 try {
   await transactions.createIndex({ key: 1 }, { unique: true }); // makes webhook handling idempotent
@@ -102,7 +105,7 @@ const PREMIUM_REQUIRED = {
 // Verifies the logged-in user by asking better-auth (Next.js app) for the session,
 // forwarding the caller's cookie / bearer token. Replace this one function if you
 // verify sessions differently.
-async function verifyAuth(req, res, next) {
+async function verifyToken(req, res, next) {
   try {
     const headers = {};
     if (req.headers.cookie) headers.cookie = req.headers.cookie;
@@ -130,13 +133,23 @@ async function verifyAuth(req, res, next) {
   }
 }
 
-const requireRole = (...roles) => [
-  verifyAuth,
-  (req, res, next) =>
-    roles.includes(req.user.role) ? next() : res.status(403).send({ message: 'Forbidden' }),
-];
-const vendorOnly = requireRole('vendor');
-const adminOnly = requireRole('admin');
+const verifyCustomer = (req, res, next) =>
+  req.user?.role === 'customer'
+    ? next()
+    : res.status(403).send({ message: 'Forbidden' });
+
+const verifyVendor = (req, res, next) =>
+  req.user?.role === 'vendor'
+    ? next()
+    : res.status(403).send({ message: 'Forbidden' });
+
+const verifyAdmin = (req, res, next) =>
+  req.user?.role === 'admin'
+    ? next()
+    : res.status(403).send({ message: 'Forbidden' });
+
+const vendorOnly = [verifyToken, verifyVendor];
+const adminOnly = [verifyToken, verifyAdmin];
 
 /* ------------------------------------------------------------------ */
 /* Free-plan limit                                                     */
@@ -350,7 +363,7 @@ app.get(
 // A user can read their own premium flag; admins can read anyone's.
 app.get(
   '/users/:id/premium',
-  verifyAuth,
+  verifyToken,
   ah(async (req, res) => {
     const { id } = req.params;
     if (!isObjectIdString(id)) return res.status(400).send({ message: 'Invalid user id' });
@@ -504,7 +517,7 @@ app.post(
 // Update a service (owner or admin). Re-activating one is subject to the Free limit.
 app.patch(
   '/jobs/:id',
-  verifyAuth,
+  verifyToken,
   ah(async (req, res) => {
     const { id } = req.params;
     if (!isObjectIdString(id)) return res.status(400).send({ message: 'Invalid service id' });
@@ -537,7 +550,7 @@ app.patch(
 // Delete a service (owner or admin).
 app.delete(
   '/jobs/:id',
-  verifyAuth,
+  verifyToken,
   ah(async (req, res) => {
     const { id } = req.params;
     if (!isObjectIdString(id)) return res.status(400).send({ message: 'Invalid service id' });
