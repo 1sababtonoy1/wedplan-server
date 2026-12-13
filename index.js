@@ -12,8 +12,6 @@ const app = express();
 const port = process.env.PORT || 5000;
 
 const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:3000';
-// Where better-auth runs (the Next.js app). Used to verify the logged-in user.
-const AUTH_URL = process.env.AUTH_URL || CLIENT_URL;
 const SUCCESS_PATH = process.env.PAYMENT_SUCCESS_PATH || '/payment/success';
 const CANCEL_PATH = process.env.PAYMENT_CANCEL_PATH || '/payment/cancel';
 
@@ -102,34 +100,57 @@ const PREMIUM_REQUIRED = {
 /* Auth                                                                */
 /* ------------------------------------------------------------------ */
 
-// Verifies the logged-in user by asking better-auth (Next.js app) for the session,
-// forwarding the caller's cookie / bearer token. Replace this one function if you
-// verify sessions differently.
+// Validates Better Auth's opaque session token against the shared MongoDB session
+// collection. This avoids making an API-server callback to a client-only URL.
 async function verifyToken(req, res, next) {
   try {
-    const headers = {};
-    if (req.headers.cookie) headers.cookie = req.headers.cookie;
-    if (req.headers.authorization) headers.authorization = req.headers.authorization;
-    if (!headers.cookie && !headers.authorization) {
+    const authorization = req.headers.authorization || '';
+    const bearerMatch = authorization.match(/^Bearer\s+(.+)$/i);
+    let token = bearerMatch?.[1]?.trim();
+
+    // Allow same-origin cookie clients too. Better Auth signs the cookie value;
+    // the database token itself remains the unguessable session credential.
+    if (!token && req.headers.cookie) {
+      const sessionCookie = req.headers.cookie
+        .split(';')
+        .map((part) => part.trim())
+        .find((part) => /(?:__Secure-)?better-auth\.session_token=/.test(part));
+      if (sessionCookie) {
+        const encodedValue = sessionCookie.slice(sessionCookie.indexOf('=') + 1);
+        token = decodeURIComponent(encodedValue).split('.')[0];
+      }
+    }
+
+    if (!token) {
       return res.status(401).send({ message: 'Authentication required' });
     }
 
-    const r = await fetch(`${AUTH_URL}/api/auth/get-session`, { headers });
-    if (!r.ok) return res.status(401).send({ message: 'Authentication required' });
+    const session = await sessions.findOne({
+      token,
+      expiresAt: { $gt: new Date() },
+    });
+    if (!session) {
+      return res.status(401).send({ message: 'Authentication required' });
+    }
 
-    const data = await r.json().catch(() => null);
-    if (!data?.user?.id) return res.status(401).send({ message: 'Authentication required' });
+    const user = await users.findOne(userFilter(String(session.userId)));
+    if (!user) {
+      return res.status(401).send({ message: 'Authentication required' });
+    }
+    if (user.blocked === true || user.banned === true) {
+      return res.status(403).send({ message: 'Your account has been blocked.' });
+    }
 
     req.user = {
-      id: String(data.user.id),
-      email: data.user.email,
-      name: data.user.name,
-      role: data.user.role,
+      id: String(session.userId),
+      email: user.email,
+      name: user.name,
+      role: user.role || 'customer',
     };
     next();
   } catch (err) {
-    console.error('Auth check failed:', err);
-    res.status(502).send({ message: 'Could not verify your session' });
+    console.error('Session verification failed:', err);
+    res.status(500).send({ message: 'Session verification failed' });
   }
 }
 
@@ -360,16 +381,13 @@ app.get(
   })
 );
 
-// A user can read their own premium flag; admins can read anyone's.
+// User records are restricted to authenticated admins.
 app.get(
   '/users/:id/premium',
-  verifyToken,
+  adminOnly,
   ah(async (req, res) => {
     const { id } = req.params;
     if (!isObjectIdString(id)) return res.status(400).send({ message: 'Invalid user id' });
-    if (req.user.id !== id && req.user.role !== 'admin') {
-      return res.status(403).send({ message: 'Forbidden' });
-    }
     const user = await users.findOne(userFilter(id), { projection: { premium: 1 } });
     if (!user) return res.status(404).send({ message: 'User not found' });
     res.send({ _id: user._id, premium: Boolean(user.premium) });
@@ -740,3 +758,5 @@ app.use((err, req, res, next) => {
 app.listen(port, () => {
   console.log(`wedplan is running on port ${port}`);
 });
+
+export default app;
