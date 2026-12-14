@@ -61,11 +61,10 @@ try {
 const HEX24 = /^[a-f\d]{24}$/i;
 const isObjectIdString = (v) => typeof v === 'string' && HEX24.test(v);
 
-// Matches _id whether it is stored as an ObjectId or as a plain string.
 const userFilter = (id) =>
   isObjectIdString(id) ? { _id: { $in: [new ObjectId(id), id] } } : { _id: id };
 
-// Query/body values must be real strings (blocks ?category[$ne]=x style NoSQL injection).
+
 const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
 
 // Lets async route handlers throw without crashing or hanging the request.
