@@ -91,8 +91,6 @@ async function verifyToken(req, res, next) {
     const bearerMatch = authorization.match(/^Bearer\s+(.+)$/i);
     let token = bearerMatch?.[1]?.trim();
 
-    // Allow same-origin cookie clients too. Better Auth signs the cookie value;
-    // the database token itself remains the unguessable session credential.
     if (!token && req.headers.cookie) {
       const sessionCookie = req.headers.cookie
         .split(';')
@@ -155,9 +153,9 @@ const verifyAdmin = (req, res, next) =>
 const vendorOnly = [verifyToken, verifyVendor];
 const adminOnly = [verifyToken, verifyAdmin];
 
-/* ------------------------------------------------------------------ */
+
 /* Free-plan limit                                                     */
-/* ------------------------------------------------------------------ */
+
 
 // NOTE: count-then-insert can be raced by two simultaneous requests. For a hard
 // guarantee, wrap in a transaction or add a per-vendor lock.
