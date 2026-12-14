@@ -67,14 +67,13 @@ const userFilter = (id) =>
 
 const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
 
-// Lets async route handlers throw without crashing or hanging the request.
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 function escapeRegex(text) {
   return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-// Newer Stripe API versions moved current_period_end onto the subscription item.
+
 function periodEnd(sub) {
   const ts = sub?.items?.data?.[0]?.current_period_end ?? sub?.current_period_end;
   return ts ? new Date(ts * 1000) : null;
