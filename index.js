@@ -57,9 +57,6 @@ try {
   console.error('Index creation failed:', err);
 }
 
-/* ------------------------------------------------------------------ */
-/* Helpers                                                             */
-/* ------------------------------------------------------------------ */
 
 const HEX24 = /^[a-f\d]{24}$/i;
 const isObjectIdString = (v) => typeof v === 'string' && HEX24.test(v);
