@@ -84,12 +84,7 @@ const PREMIUM_REQUIRED = {
   message: `Free vendors can publish up to ${FREE_LIMIT} active services. Upgrade to Premium to publish more.`,
 };
 
-/* ------------------------------------------------------------------ */
-/* Auth                                                                */
-/* ------------------------------------------------------------------ */
 
-// Validates Better Auth's opaque session token against the shared MongoDB session
-// collection. This avoids making an API-server callback to a client-only URL.
 async function verifyToken(req, res, next) {
   try {
     const authorization = req.headers.authorization || '';
