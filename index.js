@@ -4,9 +4,6 @@ import { MongoClient, ObjectId } from 'mongodb';
 import 'dotenv/config';
 import Stripe from 'stripe';
 
-/* ------------------------------------------------------------------ */
-/* Config                                                              */
-/* ------------------------------------------------------------------ */
 
 const app = express();
 const port = process.env.PORT || 5000;
@@ -15,9 +12,9 @@ const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:3000';
 const SUCCESS_PATH = process.env.PAYMENT_SUCCESS_PATH || '/payment/success';
 const CANCEL_PATH = process.env.PAYMENT_CANCEL_PATH || '/payment/cancel';
 
-const FREE_LIMIT = 3; // active services a Free vendor may publish
+const FREE_LIMIT = 3;
 const PLAN_NAME = 'Premium';
-const PREMIUM_PRICE_CENTS = 2900; // $29.00 / month (used when STRIPE_PREMIUM_PRICE_ID is not set)
+const PREMIUM_PRICE_CENTS = 2900; 
 
 // Stripe is optional at startup so the rest of the API still works without keys.
 const stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY) : null;
@@ -224,7 +221,7 @@ app.use(express.json());
 const ACTIVE_STATUSES = ['active', 'trialing'];
 
 // First payment: record the transaction and activate Premium.
-async function handleCheckoutCompleted(sessionId) {
+async function handleCheckoutCompleted(sessionId, { verifiedByWebhook = true } = {}) {
   const s = await stripe.checkout.sessions.retrieve(sessionId);
   if (s.mode !== 'subscription' || s.status !== 'complete' || s.payment_status !== 'paid') return;
 
@@ -236,8 +233,7 @@ async function handleCheckoutCompleted(sessionId) {
   await transactions.updateOne(
     { key: `session:${s.id}` },
     {
-      $setOnInsert: {
-        key: `session:${s.id}`,
+      $set: {
         sessionId: s.id,
         userId,
         email: s.customer_details?.email || null,
@@ -245,12 +241,13 @@ async function handleCheckoutCompleted(sessionId) {
         amount: (s.amount_total ?? 0) / 100,
         currency: s.currency,
         status: 'completed',
-        verifiedByWebhook: true,
-        customerId: s.customer,
-        subscriptionId: s.subscription,
+        verifiedByWebhook,
+        verifiedByStripeApi: true,
+        customerId: typeof s.customer === 'string' ? s.customer : null,
+        subscriptionId: typeof s.subscription === 'string' ? s.subscription : null,
         paidAt: new Date(),
-        createdAt: new Date(),
       },
+      $setOnInsert: { key: `session:${s.id}`, createdAt: new Date() },
     },
     { upsert: true }
   );
@@ -635,8 +632,9 @@ app.post(
   })
 );
 
-// READ-ONLY status for the success page. It never activates Premium:
-// only the webhook does. It only reports what the webhook has recorded.
+// Verify the checkout with Stripe and reconcile a paid session if the webhook
+// has not recorded it yet. Only the authenticated vendor who owns the session
+// can request this status.
 app.get(
   '/payments/status/:sessionId',
   vendorOnly,
@@ -651,16 +649,32 @@ app.get(
     }
 
     // A vendor may only look at their own checkout sessions.
-    if (session.metadata?.userId !== req.user.id) {
+    if (
+      session.metadata?.userId !== req.user.id &&
+      session.client_reference_id !== req.user.id
+    ) {
       return res.status(404).send({ message: 'Checkout session not found' });
     }
 
-    const [tx, user] = await Promise.all([
+    let [tx, user] = await Promise.all([
       transactions.findOne({ key: `session:${session.id}` }),
       users.findOne(userFilter(req.user.id), { projection: { premium: 1 } }),
     ]);
 
-    let status = 'pending'; // payment may be done, but we wait for the webhook
+    if (
+      session.mode === 'subscription' &&
+      session.status === 'complete' &&
+      session.payment_status === 'paid' &&
+      (!tx || tx.status !== 'completed' || !user?.premium)
+    ) {
+      await handleCheckoutCompleted(session.id, { verifiedByWebhook: false });
+      [tx, user] = await Promise.all([
+        transactions.findOne({ key: `session:${session.id}` }),
+        users.findOne(userFilter(req.user.id), { projection: { premium: 1 } }),
+      ]);
+    }
+
+    let status = 'pending';
     if (tx) status = tx.status;
     else if (session.status === 'expired') status = 'expired';
 
@@ -668,6 +682,7 @@ app.get(
       sessionId: session.id,
       status,
       verifiedByWebhook: Boolean(tx?.verifiedByWebhook),
+      verifiedByStripeApi: Boolean(tx?.verifiedByStripeApi),
       isPremiumActive: Boolean(user?.premium),
       plan: PLAN_NAME,
       amount: tx?.amount ?? (session.amount_total ?? 0) / 100,
