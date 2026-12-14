@@ -157,8 +157,7 @@ const adminOnly = [verifyToken, verifyAdmin];
 /* Free-plan limit                                                     */
 
 
-// NOTE: count-then-insert can be raced by two simultaneous requests. For a hard
-// guarantee, wrap in a transaction or add a per-vendor lock.
+
 async function canActivateService(vendorId) {
   const vendor = await users.findOne(userFilter(vendorId), { projection: { premium: 1 } });
   if (vendor?.premium) return true;
@@ -182,9 +181,8 @@ async function enforceFreeLimit(vendorId) {
   }
 }
 
-/* ------------------------------------------------------------------ */
 /* Middleware                                                          */
-/* ------------------------------------------------------------------ */
+
 
 app.use(cors({ origin: CLIENT_URL, credentials: true }));
 
