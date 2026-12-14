@@ -188,17 +188,7 @@ app.use(cors({ origin: CLIENT_URL, credentials: true }));
 
 app.use(express.json());
 
-/* ------------------------------------------------------------------ */
-/* Stripe webhook (events are verified through the Stripe API)         */
-/* ------------------------------------------------------------------ */
-/*
- * The request is treated only as a notification. Nothing in its body is trusted:
- *   1. The event is fetched from Stripe's API with our secret API key, so a forged
- *      or unknown event id is rejected.
- *   2. The object it refers to (session / subscription / invoice) is fetched again,
- *      so we always act on Stripe's CURRENT state. Replaying an old event can only
- *      re-sync the truth, never restore stale data.
- */
+
 
 const ACTIVE_STATUSES = ['active', 'trialing'];
 
