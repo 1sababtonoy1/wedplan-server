@@ -16,13 +16,9 @@ const FREE_LIMIT = 3;
 const PLAN_NAME = 'Premium';
 const PREMIUM_PRICE_CENTS = 2900; 
 
-// Stripe is optional at startup so the rest of the API still works without keys.
 const stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY) : null;
 const stripeConfigured = () => Boolean(stripe);
 
-/* ------------------------------------------------------------------ */
-/* Database                                                            */
-/* ------------------------------------------------------------------ */
 
 const client = new MongoClient(
   `mongodb+srv://${encodeURIComponent(process.env.DB_USER)}:${encodeURIComponent(
@@ -39,7 +35,7 @@ export async function connectToMongoDB() {
     return client;
   } catch (err) {
     console.error('MongoDB connection failed:', err);
-    process.exit(1); // do not keep running without a database
+    process.exit(1); 
   }
 }
 
